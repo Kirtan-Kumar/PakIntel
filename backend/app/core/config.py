@@ -6,6 +6,8 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_DEBUG: bool = True
 
+    DATABASE_URL: str
+
     model_config = SettingsConfigDict(
         env_file="../.env",
         extra="ignore"
