@@ -1,6 +1,12 @@
 
 import logging
 
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.exceptions import (
+    http_exception_handler,
+    general_exception_handler,
+)
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -20,6 +26,16 @@ app = FastAPI(
     description="Intelligence and Cybersecurity Platform",
     version="0.1.0",
     debug=settings.APP_DEBUG,
+)
+
+app.add_exception_handler(
+    StarletteHTTPException,
+    http_exception_handler,
+)
+
+app.add_exception_handler(
+    Exception,
+    general_exception_handler,
 )
 
 
