@@ -2,7 +2,7 @@
 import pytest
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -10,7 +10,6 @@ from app.main import app
 from app.api.deps import get_db
 from app.core.database import Base
 from app.models.user import User
-from app.services.security import verify_password
 
 
 @pytest.fixture
@@ -45,6 +44,10 @@ def client():
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
+
+# ==========================================
+# REGISTRATION TESTS
+# ==========================================
 
 def test_successful_registration(client):
     response = client.post(
@@ -114,3 +117,114 @@ def test_role_injection_blocked(client):
 
     assert response.status_code == 201
     assert response.json()["role"] == "investigator"
+
+
+# ==========================================
+# LOGIN TESTS
+# ==========================================
+
+def test_successful_login(client):
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Login Test User",
+            "email": "login@example.com",
+            "password": "StrongPassword@2027!",
+        },
+    )
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "login@example.com",
+            "password": "StrongPassword@2027!",
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert "access_token" in data
+    assert data["token_type"] == "bearer"
+
+
+def test_login_wrong_password(client):
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Login Test User",
+            "email": "wrongpass@example.com",
+            "password": "StrongPassword@2027!",
+        },
+    )
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "wrongpass@example.com",
+            "password": "WrongPassword@2027!",
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["message"] == (
+        "Incorrect email or password."
+    )
+
+
+def test_login_unknown_email(client):
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "unknown@example.com",
+            "password": "StrongPassword@2027!",
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["message"] == (
+        "Incorrect email or password."
+    )
+
+
+def test_login_inactive_account(client):
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Inactive User",
+            "email": "inactive@example.com",
+            "password": "StrongPassword@2027!",
+        },
+    )
+
+    # Deactivate the registered user
+    override = app.dependency_overrides[get_db]
+    db_generator = override()
+    db = next(db_generator)
+
+    try:
+        user = db.scalar(
+            select(User).where(
+                User.email == "inactive@example.com"
+            )
+        )
+
+        user.is_active = False
+        db.commit()
+
+    finally:
+        db_generator.close()
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "inactive@example.com",
+            "password": "StrongPassword@2027!",
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["message"] == (
+        "Account is inactive."
+    )
